@@ -1,0 +1,18 @@
+# 本地 Python/Jupyter 环境
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# 本地配置与密钥
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# 编辑器与操作系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
