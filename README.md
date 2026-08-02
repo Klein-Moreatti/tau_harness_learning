@@ -12,7 +12,7 @@
 3. `03_agent_loop_tools_and_errors.ipynb`：学习 Run/Turn、事件、工具执行和错误语义，并生成 `agent_loop.py`；
 4. `04_agent_harness_and_lifecycle.ipynb`：学习跨运行状态、快照、Listener、重叠保护与取消，并生成 `harness.py`。
 
-完成四章后，`deepseek_harness_demo/` 使用同一套最小模块组合出真实 DeepSeek Provider、计算器 Tool 和终端 TUI。
+完成四章后，可以运行 `deepseek_harness_demo/`，观察同一套最小模块怎样组合成真实 DeepSeek Harness 应用。
 
 ```text
 provider_model.py  ←  agent_loop.py  ←  harness.py
@@ -38,9 +38,34 @@ uv pip install --python .\.venv\Scripts\python.exe jupyterlab nbconvert ipykerne
 
 Notebook 不需要 API Key，也不会导入 `tau-main/src`。02–04 章按顺序执行时，会把各章展示的模块源码写入 `minimal_harness/`。
 
-## 运行真实 DeepSeek Harness
+## 真实工程示例：DeepSeek Harness Demo
 
-该示例与 Notebook 共用上面的 `.venv`，TUI 本身没有额外依赖：
+`deepseek_harness_demo/` 不是另一套教学用 Loop，而是直接复用 `minimal_harness` 中的数据模型、Agent Loop 和 AgentHarness，并补上真实 Provider、Tool 与终端入口：
+
+```text
+终端 TUI（app.py）
+        │ prompt / AgentEvent
+        ▼
+AgentHarness                  持有 Transcript 和运行状态
+        │
+        ▼
+run_agent_loop               驱动“模型 → 工具 → 模型”循环
+   ├── DeepSeekProvider      调用 Chat Completions API
+   └── calculate Tool        执行受限的基础算术
+```
+
+各文件的职责如下：
+
+| 文件 | 职责 |
+|---|---|
+| `deepseek_provider.py` | 把中立 `Message`、`ToolSpec` 转换为 DeepSeek JSON，并把响应转换回 `AssistantMessage`、`ToolCall` |
+| `calculator_tool.py` | 使用 AST 白名单计算基础算术，拒绝函数调用、属性访问和任意 Python 代码 |
+| `app.py` | 读取终端输入，调用 `harness.prompt()`，并渲染完整 `AgentEvent` 流 |
+| `tests/test_smoke.py` | 通过本地脚本响应验证“模型 → ToolCall → ToolResult → 模型”完整链路，不访问网络 |
+
+### 启动 TUI
+
+示例与 Notebook 共用前面创建的 `.venv`，TUI 本身没有额外第三方依赖。在当前 PowerShell 会话中设置 API Key 后启动：
 
 ```powershell
 $env:DEEPSEEK_API_KEY = "你的 API Key"
@@ -49,7 +74,30 @@ $env:DEEPSEEK_MODEL = "deepseek-v4-flash"
 .\.venv\Scripts\python.exe -m deepseek_harness_demo
 ```
 
-它会输出 Provider 摘要、完整 AgentEvent 顺序、工具输入/结果和 Harness 运行前后状态。详细说明见 `deepseek_harness_demo/README.md`。
+进入界面后可以输入：
+
+```text
+请计算 (17 + 25) * 3，并解释计算顺序。
+```
+
+预期流程是 DeepSeek 先请求 `calculate`，Loop 执行工具并把结果追加到 Transcript，然后再次调用 DeepSeek 获得最终回答。可用命令包括 `/help`、`/history`、`/new` 和 `/exit`。
+
+为了观察 Harness 的真实运行过程，TUI 默认输出：
+
+- Provider 请求和响应摘要，但不输出 API Key 或完整 HTTP 正文；
+- `run_start`、`turn_start`、`message`、`tool_start`、`tool_end`、`turn_end`、`run_end`；
+- 工具名称、参数和结构化结果；
+- 每次运行前后的 Transcript 长度与 `is_running`。
+
+### 无 API Key 的离线验证
+
+下面的测试使用注入的本地 DeepSeek 响应，不产生网络请求或 API 费用：
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s deepseek_harness_demo/tests -v
+```
+
+更详细的实现说明见 [`deepseek_harness_demo/README.md`](deepseek_harness_demo/README.md)。
 
 ## 完整执行验证
 
