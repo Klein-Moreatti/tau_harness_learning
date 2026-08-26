@@ -12,7 +12,7 @@
 3. `03_agent_loop_tools_and_errors.ipynb`：学习 Run/Turn、事件、工具执行和错误语义，并生成 `agent_loop.py`；
 4. `04_agent_harness_and_lifecycle.ipynb`：学习跨运行状态、快照、Listener、重叠保护与取消，并生成 `harness.py`。
 
-完成四章后，可以运行 `deepseek_harness_demo/`，观察同一套最小模块怎样组合成真实 DeepSeek Harness 应用。
+完成四章后，可以运行 `deepseek_harness_demo/`，观察同一套最小模块怎样组合成真实 DeepSeek Harness 应用。示例默认调用 DeepSeek，也可以设置 `PROVIDER=orcarouter` 改走 [OrcaRouter](https://www.orcarouter.ai) 网关。
 
 ```text
 provider_model.py  ←  agent_loop.py  ←  harness.py
@@ -59,6 +59,7 @@ run_agent_loop               驱动“模型 → 工具 → 模型”循环
 | 文件 | 职责 |
 |---|---|
 | `deepseek_provider.py` | 把中立 `Message`、`ToolSpec` 转换为 DeepSeek JSON，并把响应转换回 `AssistantMessage`、`ToolCall` |
+| `orcarouter_provider.py` | 复用 `DeepSeekProvider` 的转换层，只把端点切到 OrcaRouter 网关 |
 | `calculator_tool.py` | 使用 AST 白名单计算基础算术，拒绝函数调用、属性访问和任意 Python 代码 |
 | `app.py` | 读取终端输入，调用 `harness.prompt()`，并渲染完整 `AgentEvent` 流 |
 | `tests/test_smoke.py` | 通过本地脚本响应验证“模型 → ToolCall → ToolResult → 模型”完整链路，不访问网络 |
@@ -82,6 +83,20 @@ $env:DEEPSEEK_MODEL = "deepseek-v4-flash"
 
 预期流程是 DeepSeek 先请求 `calculate`，Loop 执行工具并把结果追加到 Transcript，然后再次调用 DeepSeek 获得最终回答。可用命令包括 `/help`、`/history`、`/new` 和 `/exit`。
 
+### 通过 OrcaRouter 网关运行
+
+示例也可以把同一套 Harness 路由到 [OrcaRouter](https://www.orcarouter.ai)——一个 OpenAI 兼容的 AI 网关。它把多家的模型放在 `provider/model` 命名空间后面（默认模型是 `deepseek/deepseek-v4-flash`），并提供自适应路由、自动故障转移、零加成推理、可观测性、护栏，以及面向 AI 智能体的网关级零信任安全。通过 `OrcaRouterProvider`（镜像现有 `DeepSeekProvider` 的适配层）接入：
+
+```powershell
+$env:PROVIDER = "orcarouter"
+$env:ORCAROUTER_API_KEY = "你的 API Key"
+# 可选：默认值为 deepseek/deepseek-v4-flash
+$env:ORCAROUTER_MODEL = "deepseek/deepseek-v4-flash"
+.\.venv\Scripts\python.exe -m deepseek_harness_demo
+```
+
+它会与 DeepSeek 路径一样执行“模型 → 工具 → 模型”循环，也可以在离线验证中跑通：
+
 为了观察 Harness 的真实运行过程，TUI 默认输出：
 
 - Provider 请求和响应摘要，但不输出 API Key 或完整 HTTP 正文；
@@ -91,7 +106,7 @@ $env:DEEPSEEK_MODEL = "deepseek-v4-flash"
 
 ### 无 API Key 的离线验证
 
-下面的测试使用注入的本地 DeepSeek 响应，不产生网络请求或 API 费用：
+下面的测试使用注入的本地 DeepSeek 响应，不产生网络请求或 API 费用。它同时覆盖 DeepSeek 与 OrcaRouter 两条 Provider 路径：
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s deepseek_harness_demo/tests -v

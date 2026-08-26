@@ -15,12 +15,17 @@ from minimal_harness.provider_model import (
 )
 
 from .calculator_tool import CALCULATOR_TOOL
-from .deepseek_provider import DEFAULT_MODEL, DeepSeekProvider
+from .deepseek_provider import DeepSeekProvider
+from .orcarouter_provider import OrcaRouterProvider
+
+
+PROVIDER_ENV = "PROVIDER"
+DEFAULT_PROVIDER = "deepseek"
 
 
 BANNER = """
 ============================================================
- DeepSeek Minimal Harness
+ {provider} Minimal Harness
  输入算术问题，例如：请计算 (17 + 25) * 3
  命令：/help  /history  /new  /exit
 ============================================================
@@ -36,10 +41,24 @@ HELP = """
 """.strip()
 
 
-def create_harness(*, api_key: str, model: str) -> AgentHarness:
+def _provider_selection() -> tuple[str, type[DeepSeekProvider], str, str]:
+    """Resolve (provider_name, provider_cls, api_key_env, model_env) from the environment."""
+
+    provider = os.environ.get(PROVIDER_ENV, DEFAULT_PROVIDER).strip().lower()
+    if provider == "orcarouter":
+        return "orcarouter", OrcaRouterProvider, "ORCAROUTER_API_KEY", "ORCAROUTER_MODEL"
+    return "deepseek", DeepSeekProvider, "DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"
+
+
+def create_harness(
+    *,
+    api_key: str,
+    model: str,
+    provider_cls: type[DeepSeekProvider],
+) -> AgentHarness:
     """组合真实 Provider、计算器工具和跨运行 Harness。"""
 
-    provider = DeepSeekProvider(api_key=api_key, model=model)
+    provider = provider_cls(api_key=api_key, model=model)
     config = AgentHarnessConfig(
         provider=provider,
         tools=(CALCULATOR_TOOL,),
@@ -77,7 +96,7 @@ def render_event(event: AgentEvent) -> None:
             if event.message.content:
                 print(f"[模型文本] {event.message.content}")
         elif event.message.content:
-            print(f"\nDeepSeek> {event.message.content}")
+            print(f"\n[模型回复] {event.message.content}")
         return
 
     if event.kind == "turn_end":
@@ -110,11 +129,17 @@ def render_history(messages: tuple[Message, ...]) -> None:
     print("--------------------------------------------")
 
 
-async def run_tui(*, api_key: str, model: str) -> None:
+async def run_tui(
+    *,
+    api_key: str,
+    model: str,
+    provider_name: str,
+    provider_cls: type[DeepSeekProvider],
+) -> None:
     """运行输入循环；每条普通输入对应 Harness 的一次 Run。"""
 
-    harness = create_harness(api_key=api_key, model=model)
-    print(BANNER)
+    harness = create_harness(api_key=api_key, model=model, provider_cls=provider_cls)
+    print(BANNER.format(provider=provider_name.title()))
     print(f"model: {model}")
 
     while True:
@@ -136,7 +161,9 @@ async def run_tui(*, api_key: str, model: str) -> None:
             render_history(harness.messages)
             continue
         if user_input == "/new":
-            harness = create_harness(api_key=api_key, model=model)
+            harness = create_harness(
+                api_key=api_key, model=model, provider_cls=provider_cls
+            )
             print("[已创建新会话]")
             continue
         if user_input.startswith("/"):
@@ -166,18 +193,26 @@ async def run_tui(*, api_key: str, model: str) -> None:
 def main() -> int:
     """读取环境变量并启动 TUI；从不回显 API Key。"""
 
-    api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
-    model = os.environ.get("DEEPSEEK_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    provider_name, provider_cls, api_key_env, model_env = _provider_selection()
+    api_key = os.environ.get(api_key_env, "").strip()
+    model = os.environ.get(model_env, "").strip() or provider_cls.DEFAULT_MODEL
     if not api_key:
-        print("缺少 DEEPSEEK_API_KEY，尚未发起任何网络请求。")
-        print("请先按 deepseek_harness_demo/README.md 设置环境变量。")
+        print(f"缺少 {api_key_env}，尚未发起任何网络请求。")
+        print(f"请先按 deepseek_harness_demo/README.md 设置环境变量。")
         return 2
 
     # 默认显示 Provider 摘要日志；日志格式不包含 Secret 或完整请求正文。
     logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
 
     try:
-        asyncio.run(run_tui(api_key=api_key, model=model))
+        asyncio.run(
+            run_tui(
+                api_key=api_key,
+                model=model,
+                provider_name=provider_name,
+                provider_cls=provider_cls,
+            )
+        )
     except KeyboardInterrupt:
         print("\n已退出。")
     return 0

@@ -44,12 +44,18 @@ type JSONTransport = Callable[[str, dict[str, str], JSONObject, float], JSONObje
 class DeepSeekProvider:
     """使用非流式 Chat Completions 实现最小 Provider 协议。"""
 
+    # Class-level defaults: a subclass (e.g. OrcaRouterProvider) can reuse this
+    # whole adaptation layer for another OpenAI-compatible endpoint by only
+    # overriding these two constants.
+    DEFAULT_BASE_URL = DEFAULT_BASE_URL
+    DEFAULT_MODEL = DEFAULT_MODEL
+
     def __init__(
         self,
         *,
         api_key: str,
-        model: str = DEFAULT_MODEL,
-        base_url: str = DEFAULT_BASE_URL,
+        model: str | None = None,
+        base_url: str | None = None,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
         timeout: float = 60.0,
         max_tokens: int = 1024,
@@ -63,8 +69,10 @@ class DeepSeekProvider:
             raise ValueError("max_tokens 必须大于 0")
 
         self._api_key = api_key
-        self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.model = model if model is not None else self.DEFAULT_MODEL
+        self.base_url = (
+            base_url if base_url is not None else self.DEFAULT_BASE_URL
+        ).rstrip("/")
         self.system_prompt = system_prompt
         self.timeout = timeout
         self.max_tokens = max_tokens
